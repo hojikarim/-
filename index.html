@@ -165,21 +165,37 @@ document.getElementById('back').addEventListener('click', () => {
   tg.MainButton.hide();
 });
 
-tg.MainButton.onClick(() => {
+let sending = false;
+tg.MainButton.onClick(async () => {
+  if (sending || !cart.length) return;
+  sending = true;
   const order = {
+    user: tg.initDataUnsafe && tg.initDataUnsafe.user,
     items: cart.map(c => {
       const p = PRODUCTS.find(x => x.id === c.id);
       return { name: p.name, size: c.size, price: p.price };
     }),
     total: total()
   };
-  // Когда подключим серверного бота, заказ уйдёт ему этой командой:
-  // tg.sendData(JSON.stringify(order));
-  tg.showAlert('Заказ принят! Мы скоро свяжемся с вами. (Тестовый режим)');
-  cart = [];
-  updateBar();
-  renderCart();
-  tg.MainButton.hide();
+  tg.MainButton.showProgress();
+  try {
+    const r = await fetch('https://vsya-semya-bot.onrender.com/order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(order)
+    });
+    if (!r.ok) throw new Error('fail');
+    tg.showAlert('Заказ принят! Мы скоро свяжемся с вами.');
+    cart = [];
+    updateBar();
+    renderCart();
+    tg.MainButton.hide();
+  } catch (e) {
+    tg.showAlert('Не получилось отправить заказ. Попробуйте ещё раз.');
+  } finally {
+    sending = false;
+    tg.MainButton.hideProgress();
+  }
 });
 
 renderGrid();
