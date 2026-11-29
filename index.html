@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Вся семья</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --text: var(--tg-theme-text-color, #111111);
+    --hint: var(--tg-theme-hint-color, #8a8a8a);
+    --btn: var(--tg-theme-button-color, #2481cc);
+    --btn-text: var(--tg-theme-button-text-color, #ffffff);
+    --card: var(--tg-theme-secondary-bg-color, #f3f3f5);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, Roboto, sans-serif; background: var(--bg); color: var(--text); padding-bottom: 90px; }
+  header { padding: 16px; font-size: 22px; font-weight: 700; }
+  .tabs { display: flex; gap: 8px; padding: 0 16px 12px; }
+  .tab { padding: 8px 16px; border-radius: 20px; background: var(--card); border: none; color: var(--text); font-size: 14px; }
+  .tab.active { background: var(--btn); color: var(--btn-text); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 16px; }
+  .item { background: var(--card); border-radius: 14px; overflow: hidden; }
+  .item img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+  .info { padding: 10px; }
+  .name { font-size: 14px; margin-bottom: 4px; }
+  .price { font-weight: 700; }
+  .sizes { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+  .size { padding: 4px 8px; border-radius: 8px; border: 1px solid var(--hint); background: none; color: var(--text); font-size: 12px; }
+  .size.sel { background: var(--btn); color: var(--btn-text); border-color: var(--btn); }
+  .add { width: 100%; padding: 9px; border: none; border-radius: 10px; background: var(--btn); color: var(--btn-text); font-size: 14px; }
+  #cart { display: none; position: fixed; inset: 0; background: var(--bg); overflow-y: auto; padding: 16px; z-index: 10; }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--card); }
+  .back { background: none; border: none; color: var(--btn); font-size: 16px; margin-bottom: 12px; }
+  .remove { background: none; border: none; color: #d33; font-size: 14px; }
+  #bar { position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 16px; background: var(--bg); }
+  #bar button { width: 100%; padding: 14px; border: none; border-radius: 12px; background: var(--btn); color: var(--btn-text); font-size: 16px; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>Вся семья</header>
+<div class="tabs">
+  <button class="tab active" data-cat="all">Все</button>
+  <button class="tab" data-cat="clothes">Одежда</button>
+  <button class="tab" data-cat="shoes">Обувь</button>
+</div>
+<div class="grid" id="grid"></div>
+
+<div id="cart">
+  <button class="back" id="back">← Назад в каталог</button>
+  <h2>Корзина</h2>
+  <div id="cartItems"></div>
+  <p id="total" style="margin-top:16px;font-weight:700"></p>
+</div>
+
+<div id="bar"><button id="openCart">Корзина</button></div>
+
+<script>
+const tg = window.Telegram.WebApp;
+tg.ready();
+tg.expand();
+
+const PRODUCTS = [
+  { id: 1, cat: 'clothes', name: 'Худи оверсайз', price: 4990, sizes: ['S','M','L','XL'], img: 'https://picsum.photos/seed/hoodie/400' },
+  { id: 2, cat: 'clothes', name: 'Футболка базовая', price: 1990, sizes: ['S','M','L','XL'], img: 'https://picsum.photos/seed/tshirt/400' },
+  { id: 3, cat: 'clothes', name: 'Джинсы прямые', price: 5490, sizes: ['28','30','32','34'], img: 'https://picsum.photos/seed/jeans/400' },
+  { id: 4, cat: 'clothes', name: 'Куртка бомбер', price: 8990, sizes: ['S','M','L'], img: 'https://picsum.photos/seed/bomber/400' },
+  { id: 5, cat: 'clothes', name: 'Свитшот с принтом', price: 3490, sizes: ['M','L','XL'], img: 'https://picsum.photos/seed/sweat/400' },
+  { id: 6, cat: 'shoes', name: 'Кроссовки городские', price: 7990, sizes: ['40','41','42','43','44'], img: 'https://picsum.photos/seed/sneaker/400' },
+  { id: 7, cat: 'shoes', name: 'Кеды классические', price: 4490, sizes: ['38','39','40','41','42'], img: 'https://picsum.photos/seed/kedy/400' },
+  { id: 8, cat: 'shoes', name: 'Ботинки кожаные', price: 11990, sizes: ['40','41','42','43'], img: 'https://picsum.photos/seed/boots/400' },
+  { id: 9, cat: 'shoes', name: 'Лоферы', price: 6990, sizes: ['39','40','41','42'], img: 'https://picsum.photos/seed/loafer/400' },
+  { id: 10, cat: 'shoes', name: 'Сандалии летние', price: 2990, sizes: ['38','39','40','41'], img: 'https://picsum.photos/seed/sandal/400' }
+];
+
+let cart = [];
+let cat = 'all';
+const selected = {};
+const fmt = n => n.toLocaleString('ru-RU') + ' ₽';
+
+function renderGrid() {
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  PRODUCTS.filter(p => cat === 'all' || p.cat === cat).forEach(p => {
+    const el = document.createElement('div');
+    el.className = 'item';
+    el.innerHTML = `
+      <img src="${p.img}" alt="">
+      <div class="info">
+        <div class="name">${p.name}</div>
+        <div class="price">${fmt(p.price)}</div>
+        <div class="sizes">${p.sizes.map(s =>
+          `<button class="size ${selected[p.id] === s ? 'sel' : ''}" data-p="${p.id}" data-s="${s}">${s}</button>`).join('')}</div>
+        <button class="add" data-add="${p.id}">В корзину</button>
+      </div>`;
+    grid.appendChild(el);
+  });
+}
+
+document.getElementById('grid').addEventListener('click', e => {
+  if (e.target.dataset.s) {
+    selected[e.target.dataset.p] = e.target.dataset.s;
+    renderGrid();
+  }
+  if (e.target.dataset.add) {
+    const id = +e.target.dataset.add;
+    const size = selected[id];
+    if (!size) { tg.showAlert('Сначала выберите размер'); return; }
+    cart.push({ id, size });
+    tg.HapticFeedback.notificationOccurred('success');
+    updateBar();
+  }
+});
+
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  cat = t.dataset.cat;
+  renderGrid();
+}));
+
+function total() {
+  return cart.reduce((sum, c) => sum + PRODUCTS.find(p => p.id === c.id).price, 0);
+}
+
+function updateBar() {
+  document.getElementById('openCart').textContent =
+    cart.length ? `Корзина: ${cart.length} шт., ${fmt(total())}` : 'Корзина пуста';
+}
+
+function renderCart() {
+  const box = document.getElementById('cartItems');
+  box.innerHTML = cart.length ? '' : '<p style="color:var(--hint)">Пока ничего нет</p>';
+  cart.forEach((c, i) => {
+    const p = PRODUCTS.find(x => x.id === c.id);
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `<div>${p.name}<br><small style="color:var(--hint)">Размер ${c.size} · ${fmt(p.price)}</small></div>
+      <button class="remove" data-i="${i}">Убрать</button>`;
+    box.appendChild(row);
+  });
+  document.getElementById('total').textContent = cart.length ? 'Итого: ' + fmt(total()) : '';
+}
+
+document.getElementById('cartItems').addEventListener('click', e => {
+  if (e.target.dataset.i !== undefined) {
+    cart.splice(+e.target.dataset.i, 1);
+    renderCart();
+    updateBar();
+  }
+});
+
+document.getElementById('openCart').addEventListener('click', () => {
+  document.getElementById('cart').style.display = 'block';
+  renderCart();
+  if (cart.length) {
+    tg.MainButton.setText('Оформить заказ');
+    tg.MainButton.show();
+  }
+});
+
+document.getElementById('back').addEventListener('click', () => {
+  document.getElementById('cart').style.display = 'none';
+  tg.MainButton.hide();
+});
+
+tg.MainButton.onClick(() => {
+  const order = {
+    items: cart.map(c => {
+      const p = PRODUCTS.find(x => x.id === c.id);
+      return { name: p.name, size: c.size, price: p.price };
+    }),
+    total: total()
+  };
+  // Когда подключим серверного бота, заказ уйдёт ему этой командой:
+  // tg.sendData(JSON.stringify(order));
+  tg.showAlert('Заказ принят! Мы скоро свяжемся с вами. (Тестовый режим)');
+  cart = [];
+  updateBar();
+  renderCart();
+  tg.MainButton.hide();
+});
+
+renderGrid();
+updateBar();
+</script>
+</body>
+</html>
