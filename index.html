@@ -21,6 +21,7 @@
   .tab { padding: 8px 16px; border-radius: 20px; background: var(--card); border: none; color: var(--text); font-size: 14px; }
   .tab.active { background: var(--btn); color: var(--btn-text); }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 16px; }
+  .empty { grid-column: 1 / -1; color: var(--hint); }
   .item { background: var(--card); border-radius: 14px; overflow: hidden; }
   .item img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
   .info { padding: 10px; }
@@ -61,53 +62,58 @@ const tg = window.Telegram.WebApp;
 tg.ready();
 tg.expand();
 
-const PRODUCTS = [
-  { id: 1, cat: 'clothes', name: 'Худи оверсайз', price: 4990, sizes: ['S','M','L','XL'], img: 'https://picsum.photos/seed/hoodie/400' },
-  { id: 2, cat: 'clothes', name: 'Футболка базовая', price: 1990, sizes: ['S','M','L','XL'], img: 'https://picsum.photos/seed/tshirt/400' },
-  { id: 3, cat: 'clothes', name: 'Джинсы прямые', price: 5490, sizes: ['28','30','32','34'], img: 'https://picsum.photos/seed/jeans/400' },
-  { id: 4, cat: 'clothes', name: 'Куртка бомбер', price: 8990, sizes: ['S','M','L'], img: 'https://picsum.photos/seed/bomber/400' },
-  { id: 5, cat: 'clothes', name: 'Свитшот с принтом', price: 3490, sizes: ['M','L','XL'], img: 'https://picsum.photos/seed/sweat/400' },
-  { id: 6, cat: 'shoes', name: 'Кроссовки городские', price: 7990, sizes: ['40','41','42','43','44'], img: 'https://picsum.photos/seed/sneaker/400' },
-  { id: 7, cat: 'shoes', name: 'Кеды классические', price: 4490, sizes: ['38','39','40','41','42'], img: 'https://picsum.photos/seed/kedy/400' },
-  { id: 8, cat: 'shoes', name: 'Ботинки кожаные', price: 11990, sizes: ['40','41','42','43'], img: 'https://picsum.photos/seed/boots/400' },
-  { id: 9, cat: 'shoes', name: 'Лоферы', price: 6990, sizes: ['39','40','41','42'], img: 'https://picsum.photos/seed/loafer/400' },
-  { id: 10, cat: 'shoes', name: 'Сандалии летние', price: 2990, sizes: ['38','39','40','41'], img: 'https://picsum.photos/seed/sandal/400' }
-];
-
+const SERVER = 'https://vsya-semya-bot.onrender.com';
+let products = [];
+let status = 'Загрузка…';
 let cart = [];
 let cat = 'all';
 const selected = {};
 const fmt = n => n.toLocaleString('ru-RU') + ' ₽';
+const esc = s => String(s).replace(/[<>&"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
 function renderGrid() {
   const grid = document.getElementById('grid');
-  grid.innerHTML = '';
-  PRODUCTS.filter(p => cat === 'all' || p.cat === cat).forEach(p => {
-    const el = document.createElement('div');
-    el.className = 'item';
-    el.innerHTML = `
-      <img src="${p.img}" alt="">
+  const shown = products.filter(p => cat === 'all' || p.cat === cat);
+  if (!shown.length) {
+    grid.innerHTML = `<p class="empty">${status}</p>`;
+    return;
+  }
+  grid.innerHTML = shown.map(p => `
+    <div class="item">
+      <img src="${esc(p.img)}" alt="">
       <div class="info">
-        <div class="name">${p.name}</div>
+        <div class="name">${esc(p.name)}</div>
         <div class="price">${fmt(p.price)}</div>
         <div class="sizes">${p.sizes.map(s =>
-          `<button class="size ${selected[p.id] === s ? 'sel' : ''}" data-p="${p.id}" data-s="${s}">${s}</button>`).join('')}</div>
+          `<button class="size ${selected[p.id] === s ? 'sel' : ''}" data-p="${p.id}" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>
         <button class="add" data-add="${p.id}">В корзину</button>
-      </div>`;
-    grid.appendChild(el);
-  });
+      </div>
+    </div>`).join('');
+}
+
+async function loadProducts() {
+  try {
+    const r = await fetch('products.json?t=' + Date.now());
+    if (r.ok) products = await r.json();
+    else if (r.status !== 404) throw new Error('fail');
+    status = 'Товаров пока нет';
+  } catch (e) {
+    status = 'Не удалось загрузить товары. Откройте магазин ещё раз.';
+  }
+  renderGrid();
 }
 
 document.getElementById('grid').addEventListener('click', e => {
-  if (e.target.dataset.s) {
-    selected[e.target.dataset.p] = e.target.dataset.s;
+  const d = e.target.dataset;
+  if (d.s) {
+    selected[d.p] = d.s;
     renderGrid();
   }
-  if (e.target.dataset.add) {
-    const id = +e.target.dataset.add;
-    const size = selected[id];
+  if (d.add) {
+    const p = products.find(x => x.id === +d.add);
+    const size = selected[p.id];
     if (!size) { tg.showAlert('Сначала выберите размер'); return; }
-    cart.push({ id, size });
+    cart.push({ name: p.name, size, price: p.price });
     tg.HapticFeedback.notificationOccurred('success');
     updateBar();
   }
@@ -120,9 +126,7 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
   renderGrid();
 }));
 
-function total() {
-  return cart.reduce((sum, c) => sum + PRODUCTS.find(p => p.id === c.id).price, 0);
-}
+const total = () => cart.reduce((sum, c) => sum + c.price, 0);
 
 function updateBar() {
   document.getElementById('openCart').textContent =
@@ -131,16 +135,13 @@ function updateBar() {
 
 function renderCart() {
   const box = document.getElementById('cartItems');
-  box.innerHTML = cart.length ? '' : '<p style="color:var(--hint)">Пока ничего нет</p>';
-  cart.forEach((c, i) => {
-    const p = PRODUCTS.find(x => x.id === c.id);
-    const row = document.createElement('div');
-    row.className = 'row';
-    row.innerHTML = `<div>${p.name}<br><small style="color:var(--hint)">Размер ${c.size} · ${fmt(p.price)}</small></div>
-      <button class="remove" data-i="${i}">Убрать</button>`;
-    box.appendChild(row);
-  });
+  box.innerHTML = cart.length ? cart.map((c, i) => `
+    <div class="row">
+      <div>${esc(c.name)}<br><small style="color:var(--hint)">Размер ${esc(c.size)} · ${fmt(c.price)}</small></div>
+      <button class="remove" data-i="${i}">Убрать</button>
+    </div>`).join('') : '<p style="color:var(--hint)">Пока ничего нет</p>';
   document.getElementById('total').textContent = cart.length ? 'Итого: ' + fmt(total()) : '';
+  if (!cart.length) tg.MainButton.hide();
 }
 
 document.getElementById('cartItems').addEventListener('click', e => {
@@ -171,15 +172,12 @@ tg.MainButton.onClick(async () => {
   sending = true;
   const order = {
     user: tg.initDataUnsafe && tg.initDataUnsafe.user,
-    items: cart.map(c => {
-      const p = PRODUCTS.find(x => x.id === c.id);
-      return { name: p.name, size: c.size, price: p.price };
-    }),
+    items: cart,
     total: total()
   };
   tg.MainButton.showProgress();
   try {
-    const r = await fetch('https://vsya-semya-bot.onrender.com/order', {
+    const r = await fetch(SERVER + '/order', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(order)
@@ -189,7 +187,6 @@ tg.MainButton.onClick(async () => {
     cart = [];
     updateBar();
     renderCart();
-    tg.MainButton.hide();
   } catch (e) {
     tg.showAlert('Не получилось отправить заказ. Попробуйте ещё раз.');
   } finally {
@@ -200,6 +197,7 @@ tg.MainButton.onClick(async () => {
 
 renderGrid();
 updateBar();
+loadProducts();
 </script>
 </body>
 </html>
