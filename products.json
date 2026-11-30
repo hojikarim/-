@@ -8,5 +8,13 @@
     ],
     "cat": "clothes",
     "img": "images/1-1796021464533.jpg"
+  },
+  {
+    "id": 2,
+    "name": "HUGO BOSS",
+    "price": 600,
+    "sizes": [],
+    "cat": "Духи",
+    "img": "images/2-1796021979934.jpg"
   }
 ]
