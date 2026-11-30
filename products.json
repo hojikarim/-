@@ -1,0 +1,12 @@
+[
+  {
+    "id": 1,
+    "name": "BLEU DE CHANEL",
+    "price": 600,
+    "sizes": [
+      "1"
+    ],
+    "cat": "clothes",
+    "img": "images/1-1796021464533.jpg"
+  }
+]
